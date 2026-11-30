@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Frame-steppable page template</title>
+<!--
+  A minimal page that capture_page.mjs can render frame by frame. Copy it, then replace the
+  styles, the elements and the TIMELINE with the user's design. The look here is deliberately
+  plain; it only shows the mechanics:
+
+    - every animation is created up front, delayed to its moment, and driven by __seek(t)
+    - a typed line, with human-feeling uneven timing from a seeded random generator
+    - an optional video, paused and seeked to the middle of the right source frame
+    - timing options from the URL hash (#lead=0.5&hold=3&video=file:///abs/path.mp4)
+
+  Contract: window.__ready resolves when assets are loaded; window.__seek(t) shows time t (seconds)
+  and resolves once it's painted. Optional: window.__schedule (printed by --schedule) and
+  window.__state() (logged by the capture script if a frame stalls).
+-->
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #111; color: #eee; font: 48px/1.2 system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; gap: 0.6em; }
+  .title { font-size: 2.2em; font-weight: 700; opacity: 0; }
+  .line { min-height: 1.2em; }
+  .line .rest { visibility: hidden; }          /* untyped text keeps its space, so nothing reflows */
+  video { width: 40vw; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="title">Title</div>
+  <div class="line"><span class="typed"></span><span class="rest"></span></div>
+  <video muted playsinline preload="auto"></video>
+</div>
+<script>
+const opts = new URLSearchParams(location.hash.slice(1));
+const num = (k, d) => (opts.has(k) && !isNaN(parseFloat(opts.get(k))) ? parseFloat(opts.get(k)) : d);
+
+// The timeline, in ms. Keep every number here, named, so the build script (via the hash) or the user
+// can change one without hunting.
+const LEAD = num('lead', 0.3) * 1000;           // when the title starts
+const TIMELINE = {
+  title: LEAD,
+  typeStart: LEAD + 600,
+  video: LEAD + 1200,
+};
+const LINE = 'Typed with a little human unevenness';
+const VIDEO_SRC = opts.get('video');            // absolute file:// URL, or none
+const VIDEO_FPS = num('videoFps', 30);           // the clip's own frame rate, for frame-centre seeks
+
+// A seeded random generator, so every render types the same way.
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const r = rng(1);
+let acc = 0;
+const typeTimes = [...LINE].map((ch) => { const at = acc; acc += ch === ',' ? 160 : ch === ' ' ? 55 : 26 + r() * 24; return at; });
+
+const $ = (s) => document.querySelector(s);
+const title = $('.title'), typed = $('.typed'), rest = $('.rest'), video = $('video');
+
+// Animations exist from the start, delayed to their moments; __seek sets one shared clock.
+title.animate([{ opacity: 0, transform: 'translateY(0.4em)' }, { opacity: 1, transform: 'none' }],
+  { duration: 500, delay: TIMELINE.title, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' });
+if (VIDEO_SRC) {
+  video.src = VIDEO_SRC;
+  video.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: TIMELINE.video, fill: 'both' });
+} else video.remove();
+
+const ready = Promise.all([document.fonts.ready,
+  VIDEO_SRC ? new Promise((res) => (video.readyState >= 2 ? res() : video.addEventListener('loadeddata', res, { once: true }))) : null]);
+
+const seekVideo = (target) => new Promise((res) => {
+  if (Math.abs(video.currentTime - target) < 1e-4 && !video.seeking && video.readyState >= 2) return res();
+  video.addEventListener('seeked', () => res(), { once: true });
+  video.currentTime = target;
+});
+const painted = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+
+window.__seek = async (tSec) => {
+  await ready;
+  const t = tSec * 1000;
+  // Sequential state from the precomputed schedule.
+  const k = t < TIMELINE.typeStart ? 0 : typeTimes.filter((x) => x <= t - TIMELINE.typeStart).length;
+  typed.textContent = LINE.slice(0, k); rest.textContent = LINE.slice(k);
+  // Apply class/text changes before collecting animations, then set them all to t.
+  getComputedStyle(document.body).opacity;
+  for (const a of document.getAnimations()) { a.pause(); a.currentTime = t; }
+  if (VIDEO_SRC) {
+    const vt = Math.max(0, t - TIMELINE.video) / 1000;
+    const centre = (Math.floor(vt * VIDEO_FPS + 1e-6) + 0.5) / VIDEO_FPS;   // never on a frame boundary
+    await seekVideo(Math.min(centre, video.duration - 0.5 / VIDEO_FPS));
+  }
+  await painted();
+  return true;
+};
+window.__ready = ready.then(() => true);
+window.__schedule = Object.fromEntries(Object.entries(TIMELINE).map(([k, v]) => [k, v / 1000]));
+window.__state = () => JSON.stringify({ video: VIDEO_SRC ? { t: video.currentTime, seeking: video.seeking, rs: video.readyState } : null });
+</script>
+</body>
+</html>

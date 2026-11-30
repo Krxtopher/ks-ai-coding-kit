@@ -1,0 +1,17 @@
+{
+  "font": "fonts/Bangers-Regular.woff2",
+  "sizeRatio": 0.078,
+  "textColor": "#FFFAF0",
+  "activeColor": "#FFD400",
+  "outlineColor": "#1C1024",
+  "upcomingOpacity": 0.82,
+  "outlineWidth": 0.20,
+  "shadowOffset": [0.025, 0.055],
+  "wordSpacing": 0.36,
+  "lineHeight": 1.08,
+  "kerning": 0.02,
+  "emphasisScale": 0.065,
+  "emphasisLift": 0.04,
+  "uppercase": false,
+  "highlights": []
+}

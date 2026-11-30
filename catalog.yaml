@@ -1,0 +1,33 @@
+# Catalog of available KS AI Coding Kit extensions (non-skill items only).
+#
+# Skills are installed via `npx skills` and are discovered directly from
+# the skills/ directory. This catalog covers hooks and agent instructions
+# that still use install.py for placement.
+#
+# Target paths are relative to the user's project root (--dest).
+# A null target means the item is not compatible with that tool.
+#
+# Append-mode targets support a prioritized file list:
+#   claude-code: { file: [CLAUDE.md, AGENTS.md], mode: append }
+# The installer uses the first file that exists in the destination,
+# falling back to the last entry if none exist.
+
+items:
+  - name: shell-command-explainer
+    type: hook
+    source: hooks/shell-command-explainer.kiro.hook
+    description: Explains shell commands before execution with safety/trust analysis
+    compatibility: [kiro]
+    targets:
+      kiro: .kiro/hooks/shell-command-explainer.kiro.hook
+
+  - name: documentation-standards
+    type: instruction
+    source: agent-instructions/documentation-standards.md
+    description: Guidelines for when and how to update README.md and agent-facing docs
+    compatibility: [kiro, claude-code, codex, cursor]
+    targets:
+      kiro: { file: AGENTS.md, mode: append }
+      claude-code: { file: [CLAUDE.md, AGENTS.md], mode: append }
+      codex: { file: AGENTS.md, mode: append }
+      cursor: { file: AGENTS.md, mode: append }

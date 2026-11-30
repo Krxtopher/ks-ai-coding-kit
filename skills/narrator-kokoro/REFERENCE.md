@@ -1,0 +1,199 @@
+# Narrator Kokoro — Reference
+
+Detailed setup, configuration, and customization guide. The agent does not need this information during normal operation — consult it only when the user asks about setup, voices, or advanced CLI options.
+
+## Prerequisites
+
+1. Python 3.10+
+2. An audio player: **afplay** (macOS built-in, used by default)
+3. Python dependencies: `pip install -r <skill-path>/requirements.txt` (`scripts/startup.py` installs them automatically)
+4. The Kokoro model files in `scripts/` (see [Model Files](#model-files))
+
+No API keys or cloud accounts required. After the one-time model download, all inference runs locally.
+
+## Architecture
+
+Kokoro uses a persistent daemon to avoid reloading the ONNX model on every utterance:
+
+```
+speak.py (client) ──Unix socket──▶ tts_daemon.py (background process)
+                                        │
+                                        ├─ Loads model once on first request
+                                        └─ Synthesizes speech to temp WAV
+speak.py waits its turn in the shared speech queue, then plays the WAV via afplay
+```
+
+- **First call:** The client auto-starts the daemon (~2–3s model load), then sends the message. Subsequent calls connect instantly.
+- **Idle timeout:** The daemon self-terminates after 10 minutes of inactivity to avoid lingering processes.
+- **One voice at a time:** Utterances take turns in the speech queue shared by all narrator skills (see Speech Queue below), so each one plays in full and narrators in other sessions never overlap.
+- **Cold opens:** `orchestrate_open.py` doesn't use the daemon, but it does wait its turn in the speech queue. It loads its own copy of the model while the intro music plays, mixes speech over the music with `sounddevice`, and exits when the cold open ends.
+
+## CLI Options
+
+```bash
+# Speak a message without blocking (daemon auto-starts if needed)
+python3 scripts/speak.py --background --message "Hello world"
+
+# Wait for playback to finish (blocking mode)
+python3 scripts/speak.py --message "Hello world"
+
+# Override voice for one utterance
+python3 scripts/speak.py --message "Hello" --voice am_adam
+
+# Override speed
+python3 scripts/speak.py --message "Hello" --speed 1.2
+
+# Stop the background daemon
+python3 scripts/speak.py --stop-daemon
+
+# Pipe text via stdin
+echo "Hello world" | python3 scripts/speak.py
+
+# Identify this narrator in the shared speech queue (see Speech Queue below)
+python3 scripts/speak.py -b --session amber-otter-1a2b --name "the docs agent" --message "Hello"
+
+# End-of-turn line: never dropped when the queue is backed up
+python3 scripts/speak.py -b --session amber-otter-1a2b --final --message "All done."
+
+# Clear the shared queue and stop whatever is playing, for every narrator
+python3 scripts/speak.py --stop
+```
+
+`--voice` and `--speed` override `config.json` for a single utterance.
+
+## Speech Queue
+
+Every narrator skill (ElevenLabs, Polly, Kokoro) shares one speech queue per user, so narrators in different agent sessions take turns instead of talking over each other, and a new utterance waits for the previous one instead of cutting it off.
+
+- **Where:** `~/.cache/agent-narrator/` (`%LOCALAPPDATA%\agent-narrator\` on Windows). Set `NARRATOR_BUS_DIR` to use another folder.
+- **How:** each utterance is a small JSON file in `queue/`, named by timestamp. The narrator's own process waits until its file is the oldest live one, plays it, then deletes it. A file whose process has died is skipped, so a crash can't block the queue. Nothing in the queue is ever executed.
+- **Identifying narrators:** `last.json` records which session spoke last. When an utterance had to wait behind another session's utterance, and that session spoke last (within 30 minutes), it is introduced first, from its `--name`, with phrasing that varies between introductions ("This is the docs agent.", "The docs agent here.", and so on).
+- **Backlog:** a line that waited more than 90 seconds is dropped when its turn comes, unless it was sent with `--final`.
+- **Code:** `scripts/narrator_bus.py`, standard library only. Each narrator skill ships an identical copy; in the ks-ai-coding-kit repo, `tools/check_narrator_bus.py` checks that they match.
+
+```bash
+# Show the queue, the last speaker and the active narrators
+python3 scripts/narrator_bus.py status
+
+# Clear the queue and stop whatever is playing (same as speak.py --stop)
+python3 scripts/narrator_bus.py stop
+```
+
+## Configuration
+
+`config.json` in the skill root holds the narrator settings:
+
+```json
+{
+  "personality": "default",
+  "voice_id": "bm_daniel",
+  "speed": 1.0
+}
+```
+
+| Field | Purpose | Default |
+|-------|---------|---------|
+| `personality` | Active personality (folder name under `personalities/`) | `default` |
+| `voice_id` | Kokoro voice ID (see [Available Voices](#available-voices)) | `bm_daniel` |
+| `speed` | Speech speed multiplier | `1.0` |
+
+Resolution order for each setting: **CLI flag > config.json > built-in default**.
+
+## Personalities
+
+Personalities define how the narrator speaks: tone, style, and an optional orchestrated cold open. Each personality lives in its own subdirectory under `personalities/`:
+
+```
+personalities/
+├── default/
+│   └── personality.md
+└── sassy-brit/
+    └── personality.md
+```
+
+Each personality folder contains:
+
+| File | Required | Purpose |
+|------|----------|---------|
+| `personality.md` | Yes | Defines voice style, tone, and structural beats. May recommend a voice with `voice_id` in its YAML frontmatter |
+| `cold-open.yaml` | No | Orchestrated session opener with music and TTS sequencing |
+| `cold-open-music.mp3` | No | Music file for the cold open (referenced by `cold-open.yaml`) |
+
+To switch personalities, change `personality` in `config.json` to the folder name. To create one, add a folder under `personalities/` with a `personality.md`, and optionally a `cold-open.yaml` and music file. The cold-open format is the same as narrator-polly's and narrator-elevenlabs', so their `cold-open.yaml` files work here unchanged.
+
+Kokoro reads plain text only. Write personality guidance in terms of word choice and punctuation, because audio tags (`[dryly]`) and SSML (`<break/>`) are read aloud as words.
+
+## Available Voices
+
+| Voice ID | Gender | Style |
+|----------|--------|-------|
+| `bm_daniel` | Male | British, warm, natural (default) |
+| `bf_emma` | Female | British (recommended for sassy-brit) |
+| `af_sarah` | Female | Warm, conversational |
+| `af_bella` | Female | Clear, friendly |
+| `af_nicole` | Female | Smooth |
+| `af_sky` | Female | Light, upbeat |
+| `am_adam` | Male | Natural, casual |
+| `am_echo` | Male | Calm |
+| `am_eric` | Male | Deeper tone |
+
+Voice IDs follow the pattern `{accent}{gender}_{name}`, where `a` = American, `b` = British, `f` = female, and `m` = male. The accent letter also sets the pronunciation: `b` voices are phonemized as British English (`en-gb`), all others as American English (`en-us`).
+
+## Model Files
+
+The model files are too large to commit, so download them once into `scripts/`:
+
+```bash
+curl -L -o scripts/kokoro-v1.0.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
+curl -L -o scripts/voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+```
+
+| File | Size | Purpose |
+|------|------|---------|
+| `kokoro-v1.0.onnx` | ~310 MB | Speech synthesis model |
+| `voices-v1.0.bin` | ~27 MB | Voice embeddings for all supported voices |
+
+`scripts/startup.py` checks for both files and prints these commands if either is missing.
+
+## Daemon Management
+
+The daemon stores its state in the system temp directory:
+
+| File | Purpose |
+|------|---------|
+| `/tmp/kiro-tts-daemon-<UID>.sock` | Unix socket for client-daemon communication |
+| `/tmp/kiro-tts-daemon-<UID>.pid` | PID file for process tracking |
+
+To manually stop the daemon:
+```bash
+python3 scripts/speak.py --stop-daemon
+# or
+python3 scripts/tts_daemon.py --stop
+```
+
+To run the daemon in foreground for debugging:
+```bash
+python3 scripts/tts_daemon.py
+```
+
+## Performance Notes
+
+- **First utterance:** ~2–3 seconds (model load + synthesis + playback start)
+- **Subsequent utterances:** ~800ms synthesis + playback
+- **Memory usage:** ~200–400 MB while daemon is running (ONNX model in memory)
+- **No network required:** Fully offline after installation
+
+## Comparison with Cloud Narrators
+
+| | narrator-kokoro | narrator-elevenlabs | narrator-polly |
+|---|---|---|---|
+| Network | None (offline) | Required | Required |
+| API keys | None | ELEVENLABS_API_KEY | AWS credentials |
+| Voice quality | Good | Excellent | Very good |
+| Expressiveness | Basic prosody | Audio tags, emotional range | SSML, prosody control |
+| Latency (first) | ~2–3s (model load) | ~500ms | ~500ms |
+| Latency (subsequent) | ~800ms | ~300ms | ~300ms |
+| Cost | Free | Per-character credits | Per-character AWS pricing |
+| Model size | ~340 MB on disk | None (cloud) | None (cloud) |
+
+Choose narrator-kokoro when you need fully offline narration, have no API keys available, or want zero ongoing cost.

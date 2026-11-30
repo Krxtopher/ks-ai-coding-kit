@@ -1,0 +1,6 @@
+kokoro-onnx>=0.4.7,<1.0
+soundfile>=0.12.0,<1.0
+boto3>=1.28.0,<2.0
+numpy>=1.26.0,<3.0
+pyyaml>=6.0,<7.0
+sounddevice>=0.4.6,<1.0

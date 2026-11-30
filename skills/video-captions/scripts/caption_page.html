@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>video-captions renderer</title>
+<!--
+  The caption renderer: render_captions.mjs loads this page in headless Chrome, calls __init with
+  the captions, style and font, then either __measure(size) once, or __seek(t) for every frame and
+  takes a transparent screenshot. The page is a pure function of t, so no frame can be dropped.
+
+  Words are SVG <text>, so Chrome shapes them (kerning, ligatures, fallback fonts) and the outline
+  can use round joins. -webkit-text-stroke can't: it always mitres, which spikes at sharp corners.
+  Font size never changes between frames: the pop is a transform, so glyphs don't re-lay out.
+-->
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  svg { position: fixed; left: 0; top: 0; overflow: visible; }
+  text { font-family: CaptionFont; white-space: pre; text-rendering: geometricPrecision; }
+</style>
+</head>
+<body>
+<svg id="stage" xmlns="http://www.w3.org/2000/svg"></svg>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const LEAD = 0.08;              // a phrase appears this long before its first word
+const stage = document.getElementById('stage');
+let caps, style, cap = 0, shown = -1;
+const words = [];               // per shown phrase: [{groups, fills, ...}]
+
+// Damped spring step response (0 -> 1, slight overshoot) and smoothstep, as in the original renderer.
+function spring(x, freq = 3.2, damping = 0.55) {
+  if (x <= 0) return 0;
+  const w = 2 * Math.PI * freq, z = damping, wd = w * Math.sqrt(1 - z * z);
+  return 1 - Math.exp(-z * w * x) * (Math.cos(wd * x) + (z * w / wd) * Math.sin(wd * x));
+}
+const smooth = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+const display = (t) => (style.uppercase ? t.toUpperCase() : t);
+const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+function textEl(raw, size, attrs, highlights = false) {
+  const el = document.createElementNS(NS, 'text');
+  el.setAttribute('font-size', size);
+  el.setAttribute('letter-spacing', `${style.kerning}em`);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  const text = display(raw);
+  // Recolour characters inside a word: {text, start, length, color}.
+  const spans = [];
+  if (highlights) for (const h of style.highlights) {
+    const at = raw.indexOf(h.text);
+    if (at >= 0) spans.push([at + h.start, at + h.start + h.length, h.color]);
+  }
+  if (!spans.length) { el.textContent = text; return el; }
+  spans.sort((a, b) => a[0] - b[0]);
+  let i = 0;
+  for (const [s, e, color] of spans) {
+    if (s > i) el.appendChild(document.createTextNode(text.slice(i, s)));
+    const ts = document.createElementNS(NS, 'tspan');
+    ts.textContent = text.slice(s, e); ts.setAttribute('fill', color); ts.dataset.highlight = '1';
+    el.appendChild(ts); i = e;
+  }
+  if (i < text.length) el.appendChild(document.createTextNode(text.slice(i)));
+  return el;
+}
+
+window.__init = async (capsJson, styleJson, fontUrl) => {
+  caps = capsJson; style = styleJson;
+  const face = new FontFace('CaptionFont', `url("${fontUrl}")`);
+  await face.load(); document.fonts.add(face); await document.fonts.ready;
+  stage.setAttribute('width', innerWidth); stage.setAttribute('height', innerHeight);
+  // Cap height in em, so a line's centre (cy) sits half a cap height above its baseline.
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = '1000px CaptionFont';
+  cap = ctx.measureText('H').actualBoundingBoxAscent / 1000;
+};
+
+// Word widths (advance, including tracking), space and line height at `size` px, for placement.
+window.__measure = (size) => {
+  const probe = textEl('', size, {});
+  stage.appendChild(probe);
+  const widths = caps.phrases.map((p) => p.words.map((w) => {
+    probe.textContent = display(w.text);
+    return probe.getComputedTextLength();
+  }));
+  probe.remove();
+  return { size, space: size * style.wordSpacing, lineHeight: size * style.lineHeight, cap: cap * size, widths };
+};
+
+// Build the elements for one phrase. Each word: shadow, outline, fill, in that order.
+function build(pi) {
+  stage.replaceChildren(); words.length = 0; shown = pi;
+  if (pi < 0) return;
+  const p = caps.phrases[pi], lay = p.layout, size = lay.size;
+  const pcx = lay.lines.reduce((s, l) => s + l.cx, 0) / lay.lines.length;
+  const pcy = lay.lines.reduce((s, l) => s + l.cy, 0) / lay.lines.length;
+  const phrase = document.createElementNS(NS, 'g');
+  phrase.dataset.cx = pcx; phrase.dataset.cy = pcy;
+  stage.appendChild(phrase);
+  const gap = size * style.wordSpacing;
+  const probe = textEl('', size, {}); stage.appendChild(probe);
+  const outlineAttrs = { fill: style.outlineColor, stroke: style.outlineColor, 'stroke-width': size * style.outlineWidth,
+    'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'text-anchor': 'middle' };
+  for (const ln of lay.lines) {
+    const ws = ln.words.map((wi) => { probe.textContent = display(p.words[wi].text); return probe.getComputedTextLength(); });
+    const total = ws.reduce((s, w) => s + w, 0) + gap * (ws.length - 1);
+    let x = ln.cx - total / 2;
+    const baseline = ln.cy + (cap * size) / 2;
+    ln.words.forEach((wi, j) => {
+      const w = p.words[wi], wx = x + ws[j] / 2;
+      const g = document.createElementNS(NS, 'g');
+      const shadow = textEl(w.text, size, { ...outlineAttrs, x: wx, y: baseline,
+        transform: `translate(${size * style.shadowOffset[0]} ${size * style.shadowOffset[1]})` });
+      const outline = textEl(w.text, size, { ...outlineAttrs, x: wx, y: baseline });
+      const fill = textEl(w.text, size, { x: wx, y: baseline, 'text-anchor': 'middle' }, true);
+      const pop = document.createElementNS(NS, 'g');      // the word's own grow-and-lift
+      pop.append(outline, fill);
+      const sg = document.createElementNS(NS, 'g');       // shadow: same pop, unscaled offset
+      sg.appendChild(shadow);
+      g.append(sg, pop); phrase.appendChild(g);
+      const next = wi + 1 < p.words.length ? p.words[wi + 1].start : p.end;
+      words.push({ w, next, wx, cy: ln.cy, size, pop, sg, fill });
+      x += ws[j] + gap;
+    });
+  }
+  probe.remove();
+}
+
+function draw(t) {
+  const pi = caps.phrases.findIndex((p) => t >= p.start - LEAD && t < p.end);
+  if (pi !== shown) build(pi);
+  if (pi < 0) return;
+  const p = caps.phrases[pi], phrase = stage.firstChild;
+  const age = t - (p.start - LEAD);
+  // Fades and springs in; disappears instantly at the end.
+  const alpha = smooth(age / 0.12);
+  const scale = 0.95 + 0.05 * spring(age, 2.6, 0.6);
+  const { cx, cy } = phrase.dataset;
+  phrase.setAttribute('transform', `translate(${cx} ${cy}) scale(${scale}) translate(${-cx} ${-cy})`);
+  phrase.setAttribute('opacity', alpha);
+  for (const o of words) {
+    // Size springs up at the word's start and back when the next word starts.
+    const on = spring(t - o.w.start) - spring(t - o.next);
+    const current = t >= o.w.start && t < o.next;          // colour pops, no blend
+    const k = 1 + style.emphasisScale * on;
+    const lift = on * o.size * style.emphasisLift;
+    const tf = `translate(${o.wx} ${o.cy - lift}) scale(${k}) translate(${-o.wx} ${-o.cy})`;
+    o.pop.setAttribute('transform', tf);
+    o.sg.setAttribute('transform', tf);
+    o.fill.setAttribute('fill', current ? style.activeColor : style.textColor);
+    o.fill.setAttribute('fill-opacity', t >= o.w.start ? 1 : style.upcomingOpacity);
+    for (const ts of o.fill.querySelectorAll('tspan')) ts.setAttribute('fill-opacity', t >= o.w.start ? 1 : style.upcomingOpacity);
+  }
+}
+
+window.__visible = (t) => caps.phrases.some((p) => t >= p.start - LEAD && t < p.end);
+window.__seek = async (t) => { draw(t); await raf2(); };
+window.__state = () => JSON.stringify({ shown, words: words.length });
+</script>
+</body>
+</html>

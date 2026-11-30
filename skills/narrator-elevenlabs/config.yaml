@@ -1,0 +1,20 @@
+# Active personality (folder name under personalities/)
+personality: default
+
+# random (default) draws one of the personality's voices each session; a name from voices.yaml or a voice ID pins it
+voice: random
+
+# Model engine: eleven_v4_turbo, eleven_v4, eleven_v3, eleven_multilingual_v2, eleven_flash_v2_5, eleven_flash_v2
+model_id: eleven_v4_turbo
+
+# Speech speed multiplier (0.7–1.2, default: 1.0). Not supported by v4 models (ignored).
+speed: 0.95
+
+# Voice consistency (0.0–1.0, default: 0.5). Lower = more expressive, higher = more stable.
+stability: 0.5
+
+# How closely to match the original voice (0.0–1.0, default: 0.75)
+similarity_boost: 0.75
+
+# Style exaggeration (0.0–1.0, default: 0.0). Higher adds latency. Only used by v2 models.
+style: 0.0

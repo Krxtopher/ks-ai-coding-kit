@@ -1,0 +1,7 @@
+{
+  "personality": "default",
+  "voice_id": "Ruth",
+  "speed": "medium",
+  "region": "us-east-1",
+  "debug": false
+}
