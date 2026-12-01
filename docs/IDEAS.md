@@ -13,10 +13,10 @@ The catalog-driven installer is live. See `install.py` and `catalog.yaml` at the
 
 ## Narrator Personality Parity
 
-Make the same personalities available in every narrator skill. Today narrator-polly has 15, narrator-elevenlabs has 4 (default, narrative-storytelling, sassy-assistant, tal-parody), and narrator-kokoro has 2 (default, sassy-brit). sassy-brit is in Polly and Kokoro; narrator-elevenlabs generalized it into sassy-assistant, whose idiom follows the voice's accent. The two tal-parody copies have also drifted apart.
+Make the same personalities available in every narrator skill. Today narrator-polly has 15, narrator-elevenlabs has 4 (default, narrative-storytelling, sassy-assistant, tal-parody), and narrator-kokoro has 2 (default, sassy-assistant). All three now share sassy-assistant, whose idiom follows the drawn voice's accent. The two tal-parody copies have drifted apart.
 
 - **Adapt expression markup per engine.** ElevenLabs uses audio tags (`[dryly]`), Polly uses SSML (calm-meditative, tal-parody, and whispery-intimate depend on it), and Kokoro takes plain text only.
-- **Pick a matching voice per engine** for each ported personality, e.g. a British female voice for sassy-brit on Polly and Kokoro.
+- **Pick a voice pool per engine** for each ported personality: `voices: all`, or a list of that engine's voices that suit it.
 - **Fix the newscaster's hardcoded "Good evening."** Add a `{greeting}` placeholder to `orchestrate_open.py` that the agent fills from the local time, and use it in `newscaster/cold-open.yaml`. Apply it to every narrator's copy of the script.
 
 ## Narrator Speech Queue — ✅ Implemented

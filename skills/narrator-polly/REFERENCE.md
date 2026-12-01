@@ -30,8 +30,11 @@ Run from `<skill-path>` (or use absolute paths). On Windows, use `.venv\Scripts\
 # Speak a message (non-blocking)
 .venv/bin/python3 scripts/speak.py --background --message "Hello world"
 
-# Use a specific voice
-.venv/bin/python3 scripts/speak.py -b --message "Hello" --voice "Ruth"
+# Use a specific voice for one utterance
+.venv/bin/python3 scripts/speak.py -b --message "Hello" --voice ruth
+
+# Switch this session's voice for the rest of the session
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice amy --message "Hello"
 
 # Adjust speed
 .venv/bin/python3 scripts/speak.py -b --message "Hello" --speed fast
@@ -45,8 +48,8 @@ Run from `<skill-path>` (or use absolute paths). On Windows, use `.venv\Scripts\
 # Pipe text via stdin
 echo "Hello world" | .venv/bin/python3 scripts/speak.py -b
 
-# Save current settings to config.json
-.venv/bin/python3 scripts/speak.py -b --message "Hello" --voice "Stephen" --speed fast --save
+# Save current settings to config.json (with --voice, also pins that voice)
+.venv/bin/python3 scripts/speak.py -b --message "Hello" --voice stephen --speed fast --save
 
 # Show saved configuration
 .venv/bin/python3 scripts/speak.py --show-config
@@ -91,7 +94,7 @@ All available fields:
 ```json
 {
   "personality": "default",
-  "voice_id": "Ruth",
+  "voice": "random",
   "speed": "medium",
   "region": "us-west-2",
   "endpoint_url": null,
@@ -103,20 +106,20 @@ All available fields:
 | Field | Purpose | Default |
 |-------|---------|---------|
 | `personality` | Active personality (folder name under `personalities/`) | `default` |
-| `voice_id` | Polly voice ID | `Ruth` |
+| `voice` | `random` draws one of the personality's voices each session; a name from `voices.yaml` or a Polly voice ID pins it | `random` |
 | `speed` | Prosody rate: x-slow, slow, medium, fast, x-fast | `medium` |
 | `region` | AWS region for Polly API calls | `us-west-2` |
 | `endpoint_url` | Custom Polly endpoint URL | Standard endpoint |
 | `profile` | AWS credential profile name | Default profile |
 | `debug` | Write audio and request payload to `debug/` directory | `false` |
 
-Resolution order for each setting: **CLI flag > config.json > built-in default**.
+Resolution order for each setting: **CLI flag > config.json > built-in default**. The voice comes from `--voice`, then the session's voice, then a voice pinned in `config.json`. A legacy `voice_id` pins its voice like `voice` does.
 
-### Example: Standard Voice (Ruth)
+### Example: Always Ruth
 
 ```json
 {
-  "voice_id": "Ruth",
+  "voice": "ruth",
   "speed": "medium",
   "region": "us-west-2"
 }
@@ -142,7 +145,7 @@ Each personality folder contains:
 
 | File | Required | Purpose |
 |------|----------|---------|
-| `personality.md` | Yes | Defines voice style, tone, structural beats, and SSML preferences |
+| `personality.md` | Yes | Defines voice style, tone, structural beats, and SSML preferences. Lists the voices it draws from with `voices:` in its YAML frontmatter |
 | `cold-open.yaml` | No | Orchestrated session opener with music and TTS sequencing |
 | `cold-open-music.mp3` | No | Music file for the cold open (referenced by `cold-open.yaml`) |
 
@@ -163,27 +166,23 @@ Change the `personality` value in `config.json` to the folder name of the desire
 3. Optionally add `cold-open.yaml` and `cold-open-music.mp3` for an orchestrated session opener
 4. Update `config.json` to point to the new folder name
 
-## Available Generative Voices (English)
+## Voices
 
-These are the voices available with Polly's generative engine for English:
+Each session draws its voice at random from the active personality's voices, so the narrator sounds different from one session to the next. The draw skips the voice the previous session used and any voice another active narrator is using. Set `"voice"` in `config.json` to a voice's name to always use it, or `"random"` to go back to variety.
 
-| Voice ID | Language | Gender | Style |
-|----------|----------|--------|-------|
-| Ruth | en-US | Female | Calm, composed (default) |
-| Matthew | en-US | Male | Warm, conversational |
-| Stephen | en-US | Male | Clear, professional |
-| Danielle | en-US | Female | Natural, friendly |
-| Joanna | en-US | Female | Clear, versatile |
-| Salli | en-US | Female | Warm, expressive |
-| Tiffany | en-US | Female | Bright, youthful |
-| Amy | en-GB | Female | British, clear |
-| Brian | en-GB | Male | British, authoritative |
-| Olivia | en-AU | Female | Australian, warm |
-| Kajal | en-IN | Female | Indian English, clear |
-| Niamh | en-IE | Female | Irish, melodic |
-| Aria | en-NZ | Female | New Zealand, natural |
+The catalog in `voices.yaml` lists the 21 English voices of Polly's generative engine (American, British, Australian, Irish, Indian, New Zealand, Singaporean and South African English), each with its gender and accent. A personality chooses its voices in its frontmatter, with `voices: all` or a list of keys such as `voices: [amy, brian]`. Polly already levels its voices, so they all play at about the same loudness.
 
-For a full list of all generative voices across all languages, see: https://docs.aws.amazon.com/polly/latest/dg/generative-voices.html
+```bash
+# List the voices, marking the active personality's
+.venv/bin/python3 scripts/voices.py
+
+# Switch this session to another voice
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice brian --message "How's this?"
+```
+
+Each session's voice is kept in the speech queue's `sessions/` folder as `polly-<session>.voice`, so `speak.py` and `orchestrate_open.py` find it from `--session` alone.
+
+For the full list of generative voices in every language, see https://docs.aws.amazon.com/polly/latest/dg/generative-voices.html
 
 ## Speed Options
 

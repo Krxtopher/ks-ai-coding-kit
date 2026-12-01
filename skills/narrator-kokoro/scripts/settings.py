@@ -1,6 +1,7 @@
 """Shared settings for the narrator-kokoro scripts.
 
 Resolution order for each setting: CLI flag > config.json > built-in default.
+The voice also comes from this session's draw (see voices.py).
 """
 
 import json
@@ -23,10 +24,18 @@ def load_config() -> dict:
         return {}
 
 
-def resolve(config: dict, voice: str | None = None, speed: float | None = None) -> tuple[str, float]:
-    """Return (voice, speed), preferring CLI values over config.json over defaults."""
+def resolve(
+    config: dict, voice: str | None = None, speed: float | None = None, session: str | None = None
+) -> tuple[str, float]:
+    """Return (voice ID, speed).
+
+    Voice: --voice > the session's voice > pinned in config.json > the
+    personality's first voice > Daniel. Speed: CLI > config.json > default.
+    """
+    import voices  # imports yaml; kept out of the daemon's import path
+
     return (
-        voice or config.get("voice_id") or DEFAULT_VOICE,
+        voices.resolve_voice_id(voice, session, config),
         float(speed if speed is not None else config.get("speed", DEFAULT_SPEED)),
     )
 

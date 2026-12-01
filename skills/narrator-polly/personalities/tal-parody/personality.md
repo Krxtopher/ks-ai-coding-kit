@@ -1,5 +1,7 @@
 ---
-voice_id: Kenneth
+# Each session draws one voice at random: "all" means every voice in voices.yaml,
+# or list keys to narrow it, e.g. [amy, olivia, niamh]
+voices: [kenneth, matthew, stephen, ruth, danielle, joanna]
 ---
 
 # Narrator Personality

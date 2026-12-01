@@ -54,6 +54,7 @@ import soundfile as sf
 import yaml
 
 import narrator_bus  # same directory; run as a script, so it's on sys.path
+import voices  # same directory
 
 BUS_ENGINE = "polly"  # how this narrator is named in the shared speech queue
 from botocore.config import Config as BotoConfig
@@ -68,7 +69,6 @@ CONFIG_FILE = SKILL_DIR / "config.json"
 # ─── Defaults ────────────────────────────────────────────────────────────────
 
 ENGINE = "generative"
-DEFAULT_VOICE_ID = "Ruth"
 DEFAULT_SPEED = "medium"
 DEFAULT_REGION = "us-west-2"
 
@@ -96,10 +96,11 @@ def load_config() -> dict:
     return {}
 
 
-def resolve_polly_settings(config: dict) -> dict:
-    """Resolve Polly parameters from config > defaults."""
+def resolve_polly_settings(config: dict, session: str | None = None) -> dict:
+    """Resolve Polly parameters. The voice is the session's (see voices.py);
+    the rest come from config > defaults."""
     return {
-        "voice_id": config.get("voice_id", DEFAULT_VOICE_ID),
+        "voice_id": voices.resolve_voice_id(None, session, config),
         "speed": config.get("speed", DEFAULT_SPEED),
         "region": config.get("region", DEFAULT_REGION),
         "endpoint_url": config.get("endpoint_url"),
@@ -631,6 +632,8 @@ def main() -> None:
             "--agent", args.agent,
             "--bus-entry", entry_id,  # may be narrator_bus.UNQUEUED
         ]
+        if args.session:
+            cmd += ["--session", args.session]  # so the child speaks in the session's voice
         child = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -643,7 +646,7 @@ def main() -> None:
 
     # ── Load Polly settings (only in foreground / child process) ─────────
     config = load_config()
-    polly_settings = resolve_polly_settings(config)
+    polly_settings = resolve_polly_settings(config, args.session)
     with narrator_bus.turn(entry_id) as turn:
         if not turn.skip:
             run_cold_open(config_path, turn.prefix(args.teaser), args.workspace, args.agent, polly_settings)

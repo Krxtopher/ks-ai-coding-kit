@@ -5,6 +5,7 @@ Text-to-speech narrator client — sends messages to the TTS daemon.
 Usage:
     python speak.py --background --message "Hello world"
     python speak.py --background --session amber-otter-1a2b --name "the docs agent" -m "Done."
+    python speak.py --background --session amber-otter-1a2b --set-voice bf_emma -m "How's this?"
     python speak.py --stop
 
 If the daemon isn't running, this script auto-starts it in the background
@@ -27,6 +28,7 @@ from pathlib import Path
 
 import narrator_bus  # same directory; run as a script, so it's on sys.path
 import settings
+import voices  # same directory
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
@@ -95,7 +97,7 @@ def ensure_daemon() -> bool:
 
 def send_to_daemon(message: str, voice: str, speed: float) -> dict:
     """Send a synthesis request to the daemon and return the response."""
-    request = {"message": message, "voice": voice, "speed": speed}
+    request = {"message": message, "voice": voice, "speed": speed, "gain_db": voices.gain_for_id(voice)}
 
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.settimeout(30.0)  # generous timeout for long utterances
@@ -174,7 +176,12 @@ def main() -> None:
     parser.add_argument("--message", "-m", help="Speak this message directly")
     parser.add_argument(
         "--voice",
-        help="Voice ID (default: voice_id in config.json)",
+        help="Voice for this utterance: a Kokoro voice ID or a name from voices.yaml (default: the session's voice)",
+    )
+    parser.add_argument(
+        "--set-voice",
+        metavar="NAME",
+        help="Switch this session (--session) to a voice from voices.yaml, or a voice ID, for the rest of the session",
     )
     parser.add_argument(
         "--speed",
@@ -222,7 +229,25 @@ def main() -> None:
         print(f"Stopped TTS daemon (pid {pid})" if stop_daemon() else "No daemon running")
         return
 
-    voice, speed = settings.resolve(settings.load_config(), args.voice, args.speed)
+    if args.set_voice:
+        if not args.session:
+            print("Error: --set-voice needs --session.", file=sys.stderr)
+            sys.exit(1)
+        voice = voices.resolve(args.set_voice, voices.load_catalog())
+        if voice is None:
+            print(f"Error: unknown voice '{args.set_voice}'. Run scripts/voices.py to list them.", file=sys.stderr)
+            sys.exit(1)
+        try:
+            voices.set_session_voice(args.session, voice)
+        except OSError as e:
+            print(f"Error: could not store the session voice: {e}", file=sys.stderr)
+            sys.exit(1)
+        print(f"Session voice: {voices.describe(voice)}")
+        if not args.message and sys.stdin.isatty():
+            return
+
+    # The background child gets the resolved voice ID, so it skips the lookup.
+    voice, speed = settings.resolve(settings.load_config(), args.voice, args.speed, args.session)
     message = args.message if args.message else sys.stdin.read().strip()
     if not message.strip():
         return

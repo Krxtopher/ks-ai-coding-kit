@@ -1,5 +1,5 @@
 {
   "personality": "default",
-  "voice_id": "bm_daniel",
+  "voice": "random",
   "speed": 1.0
 }

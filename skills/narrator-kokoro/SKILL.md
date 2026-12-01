@@ -32,10 +32,12 @@ Before writing a file or any text meant for outside this chat, check it for phra
 ## How to Speak
 
 ```bash
-python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --message "<your utterance>"
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --message "<your utterance>"
 ```
 
-Resolve `<skill-path>` by checking these locations in order and using the first that exists:
+**Always run this skill's scripts with its own virtual environment's interpreter, `<skill-path>/.venv/bin/python3`** (on Windows, `<skill-path>\.venv\Scripts\python.exe`). Never run them with a bare `python3` or `python`: the system Python is often externally managed (Homebrew, Debian) or a version Kokoro doesn't support, and doesn't have the skill's packages. The only exception is the one-time bootstrap in the startup step below.
+
+If your tool told you this skill's directory when it loaded the skill, use that as `<skill-path>` and skip the search. Otherwise, resolve `<skill-path>` by checking these locations in order and using the first that exists:
 
 1. `.agents/skills/narrator-kokoro`
 2. `~/.agents/skills/narrator-kokoro`
@@ -44,7 +46,7 @@ Resolve `<skill-path>` by checking these locations in order and using the first 
 5. `.claude/skills/narrator-kokoro`
 6. `~/.claude/skills/narrator-kokoro`
 
-**Important:** Always resolve the path to its absolute form (e.g. `/Users/you/project/.agents/skills/narrator-kokoro`) before invoking any scripts. Do not pass relative paths like `.agents/skills/...` to `python3`. Using absolute paths ensures consistent command strings, which makes it possible to define Kiro approval glob patterns that match without repeated permission prompts.
+**Important:** Always resolve the path to its absolute form (e.g. `/Users/you/project/.agents/skills/narrator-kokoro`) before invoking any scripts. Use the same absolute `<skill-path>` for both the interpreter and the script, e.g. `/Users/you/.agents/skills/narrator-kokoro/.venv/bin/python3 /Users/you/.agents/skills/narrator-kokoro/scripts/speak.py ...`, and don't resolve symlinks in it. Do not pass relative paths like `.agents/skills/...`. Consistent absolute command strings are what let approval rules and sandbox exclusions (Kiro globs, Claude Code `sandbox.excludedCommands`) match without repeated permission prompts.
 
 The script auto-starts a background daemon on first use. If the daemon is already running, messages are synthesized almost immediately.
 
@@ -65,16 +67,26 @@ If the user asks you to be quiet, run `speak.py --stop`. It clears the queue and
 
 ### Required: On activation — startup
 
-When this skill activates, **before doing anything else**, run the startup script as one command:
+When this skill activates, **before doing anything else**, check whether the venv's interpreter exists: `<skill-path>/.venv/bin/python3` (Windows: `<skill-path>\.venv\Scripts\python.exe`). Only if it doesn't, bootstrap it once with the system Python, as its own command:
 
 ```bash
-python3 <skill-path>/scripts/startup.py
+python3 <skill-path>/scripts/setup_venv.py
 ```
 
-It installs any missing Python packages and checks that the Kokoro model files are present. When everything is ready, it exits 0 and prints what you need for the cold open:
+(On Windows, `python3` is often only a Microsoft Store stub; use `python` for this one command.) It creates `<skill-path>/.venv` from a Python version Kokoro supports (3.11 to 3.14), finding one on PATH or getting one from uv if the system Python is too new, and installs `requirements.txt` into it. It takes a minute or two. Skip it when the venv already exists.
+
+Then run the startup script with the venv's interpreter, as one command:
+
+```bash
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/startup.py
+```
+
+It confirms it's running from the skill's venv with all packages installed (it never installs anything itself) and checks that the Kokoro model files are present. When everything is ready, it exits 0 and prints what you need for the cold open:
 
 - `local_time`: the user's local day, date, and time
-- `personality`, `voice_id`, `speed`: the active settings from `config.json`
+- `personality`, `speed`: the active settings from `config.json`
+- `voice`, `voice_key`, `voice_gender`, `voice_accent`: your voice for this session (see "Your Voice This Session")
+- `voice_pool`: the other voices this personality can draw, when it has more than one
 - `cold_open`: `yes` if the personality has a `cold-open.yaml`, otherwise `no`
 - `narrator_session`: your session id for the speech queue (see "How to Speak")
 - `other_narrators`: names of other narrators active in the last 30 minutes, or `none`
@@ -82,7 +94,7 @@ It installs any missing Python packages and checks that the Kokoro model files a
 
 This output replaces reading `config.json` and `personality.md`, checking for `cold-open.yaml`, and running `date`. Don't repeat those as separate steps, because each extra tool call delays the first utterance.
 
-If it exits non-zero, don't narrate this session. Tell the user what's missing and give them the setup steps it printed, with its commands intact. Offer to run the startup script again once they've finished.
+If it exits non-zero, don't narrate yet. If it printed a bootstrap or venv command, run that exactly as printed (the bootstrap once, then startup again with the venv's interpreter); don't try to install packages any other way. For anything else, such as missing model files, tell the user what's missing and give them the setup steps it printed, with its commands intact. Offer to run the startup script again once they've finished.
 
 ### Required: On activation — the cold open
 
@@ -98,7 +110,7 @@ The `orchestrate_open.py` script handles all music playback, volume ducking, and
 **How to invoke:**
 
 ```bash
-python3 <skill-path>/scripts/orchestrate_open.py \
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/orchestrate_open.py \
     --personality-dir <skill-path>/personalities/<personality> \
     --teaser "<your teaser text>" \
     --workspace "<workspace-directory-name>" \
@@ -164,10 +176,10 @@ All settings live in `config.json` in the skill root directory:
 | Field | Purpose |
 |-------|---------|
 | `personality` | Active personality (folder name under `personalities/`) |
-| `voice_id` | Kokoro voice ID (e.g. `bm_daniel`, `bf_emma`) |
+| `voice` | `random` (default) draws one of the personality's voices each session; a voice name or ID from `voices.yaml` (e.g. `bf_emma`) pins it. A legacy `voice_id` also pins |
 | `speed` | Speech speed multiplier (e.g. `1.0`) |
 
-Edit `config.json` directly to switch voices or personalities. CLI flags on `speak.py` override it for a single utterance.
+Edit `config.json` directly to switch personalities. CLI flags on `speak.py` override it for a single utterance. For voices, see "Changing Voices".
 
 ## Voice Style
 
@@ -177,17 +189,37 @@ To switch personalities, change the `personality` value in `config.json` to anot
 
 Kokoro reads plain text only. It has no audio tags or SSML, so write every utterance as plain words and punctuation.
 
-### Personality voice recommendations
+### Your Voice This Session
 
-A personality's `personality.md` may include a `voice_id` in its YAML frontmatter:
+Each session gets its own voice. Startup draws one at random from the voices the personality lists, unless `config.json` pins one, and every utterance and cold open in the session uses it automatically, as long as you pass `--session`. It avoids the voice the previous session drew and voices other active narrators are using, so concurrent sessions sound different.
 
-```yaml
----
-voice_id: bf_emma
----
+In spoken lines, let `voice_gender` shape how the narrator refers to itself. Personalities are written gender-neutrally, so the voice decides: a `male` voice is a man, a `female` voice a woman, and with `non-binary` or `unspecified`, avoid gendered self-references.
+
+In spoken lines only, let `voice_accent` shape the narrator's idiom when the personality says to: a `british` voice says "sorted," an `american` one says "handled." Words only; never spell out an accent phonetically, since the voice already carries it. Don't announce the voice's name, accent or the draw unless the user asks.
+
+## Customization
+
+### Changing Voices
+
+Voices live in `<skill-path>/voices.yaml`, each with a short name (its key), display name, gender, accent and notes. The user can ask for a voice by its key or its name ("switch to Emma", "use bf_emma"). To list them, with the active personality's voices marked:
+
+```bash
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/voices.py
 ```
 
-When switching to a personality that specifies a `voice_id`, compare it to the current `voice_id` in `config.json`. If they differ, ask the user whether they want to switch to the personality's recommended voice or keep their current one. If they confirm the switch, update `voice_id` in `config.json` and speak a sample. The user can always change the voice later regardless of the personality's recommendation.
+- **For this session only** ("switch to Emma", "try an American voice"): switch and speak a short sample in one command:
+
+  ```bash
+  <skill-path>/.venv/bin/python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --set-voice bf_emma --message "<a natural line in character>"
+  ```
+
+  Every later utterance in the session uses the new voice. Adjust the narrator's self-references to its gender, and its spoken idiom to its accent (look both up with `voices.py`).
+- **Every session** ("always use Emma"): set `"voice": "bf_emma"` in `config.json`, then switch this session as above.
+- **Back to variety** ("mix it up again"): set `"voice": "random"` in `config.json`.
+- **Change a personality's pool** ("only the A and B grade voices", "drop Lewis"): edit the `voices:` list in that personality's frontmatter (`all` means the whole catalog; replace it with a list of keys to narrow it).
+- **A voice that isn't in the catalog** (another voice from `voices-v1.0.bin`): pass its ID to `--set-voice`, `--voice` or `"voice"`. It plays at its natural level, since only catalog voices carry a measured `gain_db`. To add it to the catalog, give it an entry in `voices.yaml`.
+
+Each catalog voice also has a `grade`, its quality rating from the Kokoro model card (A is best). If the user finds a voice rough, suggest removing it from the personality's pool or the catalog.
 
 ## Further Reference
 

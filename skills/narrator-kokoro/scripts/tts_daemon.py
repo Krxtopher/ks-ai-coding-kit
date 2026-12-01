@@ -7,7 +7,7 @@ Auto-exits after a configurable idle timeout to avoid lingering forever.
 
 Protocol (over Unix socket):
     Client sends a JSON object followed by a newline:
-        {"message": "text to speak", "voice": "bm_daniel", "speed": 1.0}
+        {"message": "text to speak", "voice": "bm_daniel", "speed": 1.0, "gain_db": 0.0}
     Server responds with a JSON object followed by a newline:
         {"status": "ok", "wav": "/path/to/clip.wav"} or {"status": "error", "detail": "..."}
 
@@ -31,6 +31,7 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import soundfile as sf
 from kokoro_onnx import Kokoro
 
@@ -66,12 +67,17 @@ def load_model() -> Kokoro:
     return Kokoro(str(MODEL_PATH), str(VOICES_PATH))
 
 
-def synthesize(message: str, voice: str, speed: float) -> str | None:
-    """Synthesize speech to a temp WAV file. Returns the file path, or None on empty input."""
+def synthesize(message: str, voice: str, speed: float, gain_db: float = 0.0) -> str | None:
+    """Synthesize speech to a temp WAV file. Returns the file path, or None on empty input.
+
+    gain_db (the voice's gain from voices.yaml) evens out loudness across voices.
+    """
     if not message.strip():
         return None
 
     samples, sample_rate = kokoro.create(message, voice=voice, speed=speed, lang=lang_for_voice(voice))
+    if gain_db:
+        samples = np.clip(samples * np.float32(10 ** (gain_db / 20)), -1.0, 1.0)
 
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         sf.write(tmp.name, samples, sample_rate)
@@ -100,11 +106,12 @@ def handle_client(conn: socket.socket) -> None:
         message = request.get("message", "")
         voice = request.get("voice", DEFAULT_VOICE)
         speed = request.get("speed", DEFAULT_SPEED)
+        gain_db = float(request.get("gain_db") or 0.0)
 
         if not message.strip():
             response = {"status": "ok", "detail": "empty message, skipped"}
         else:
-            response = {"status": "ok", "wav": synthesize(message, voice, speed)}
+            response = {"status": "ok", "wav": synthesize(message, voice, speed, gain_db)}
         conn.sendall((json.dumps(response) + "\n").encode("utf-8"))
 
     except Exception as e:
