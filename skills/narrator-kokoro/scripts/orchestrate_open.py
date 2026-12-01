@@ -46,6 +46,7 @@ import yaml
 
 import narrator_bus  # same directory; run as a script, so it's on sys.path
 import settings
+import voices  # same directory
 
 BUS_ENGINE = "kokoro"  # how this narrator is named in the shared speech queue
 
@@ -298,9 +299,12 @@ def start_tts_worker(futures: list[TtsFuture], voice: str, speed: float) -> None
             return
 
         lang = settings.lang_for_voice(voice)
+        gain = np.float32(10 ** (voices.gain_for_id(voice) / 20))  # evens out loudness across voices
         for future in futures:
             try:
                 samples, sr = kokoro.create(future.text, voice=voice, speed=speed, lang=lang)
+                if gain != 1:
+                    samples = np.clip(samples * gain, -1.0, 1.0)
                 future.set(to_mix_format(samples, sr))
             except Exception as e:
                 print(f"Error: Kokoro synthesis failed: {e}", file=sys.stderr)
@@ -503,6 +507,8 @@ def main() -> None:
             "--agent", args.agent,
             "--bus-entry", entry_id,  # may be narrator_bus.UNQUEUED
         ]
+        if args.session:
+            cmd += ["--session", args.session]  # so the child speaks in the session's voice
         child = subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL,
@@ -513,7 +519,7 @@ def main() -> None:
         narrator_bus.hand_off(entry_id, child.pid)
         return
 
-    voice, speed = settings.resolve(settings.load_config())
+    voice, speed = settings.resolve(settings.load_config(), session=args.session)
     with narrator_bus.turn(entry_id) as turn:
         if not turn.skip:
             run_cold_open(config_path, turn.prefix(args.teaser), args.workspace, args.agent, voice, speed)

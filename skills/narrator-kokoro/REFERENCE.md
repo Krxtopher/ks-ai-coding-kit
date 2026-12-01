@@ -38,7 +38,10 @@ python3 scripts/speak.py --background --message "Hello world"
 python3 scripts/speak.py --message "Hello world"
 
 # Override voice for one utterance
-python3 scripts/speak.py --message "Hello" --voice am_adam
+python3 scripts/speak.py --message "Hello" --voice am_michael
+
+# Switch this session's voice for the rest of the session
+python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "Hello"
 
 # Override speed
 python3 scripts/speak.py --message "Hello" --speed 1.2
@@ -59,7 +62,7 @@ python3 scripts/speak.py -b --session amber-otter-1a2b --final --message "All do
 python3 scripts/speak.py --stop
 ```
 
-`--voice` and `--speed` override `config.json` for a single utterance.
+`--voice` and `--speed` override the session's voice and `config.json` for a single utterance.
 
 ## Speech Queue
 
@@ -86,7 +89,7 @@ python3 scripts/narrator_bus.py stop
 ```json
 {
   "personality": "default",
-  "voice_id": "bm_daniel",
+  "voice": "random",
   "speed": 1.0
 }
 ```
@@ -94,7 +97,7 @@ python3 scripts/narrator_bus.py stop
 | Field | Purpose | Default |
 |-------|---------|---------|
 | `personality` | Active personality (folder name under `personalities/`) | `default` |
-| `voice_id` | Kokoro voice ID (see [Available Voices](#available-voices)) | `bm_daniel` |
+| `voice` | `random` draws one of the personality's voices each session; a voice ID or name from `voices.yaml` pins it (see [Voices](#voices)). A legacy `voice_id` also pins | `random` |
 | `speed` | Speech speed multiplier | `1.0` |
 
 Resolution order for each setting: **CLI flag > config.json > built-in default**.
@@ -107,7 +110,7 @@ Personalities define how the narrator speaks: tone, style, and an optional orche
 personalities/
 ├── default/
 │   └── personality.md
-└── sassy-brit/
+└── sassy-assistant/
     └── personality.md
 ```
 
@@ -115,7 +118,7 @@ Each personality folder contains:
 
 | File | Required | Purpose |
 |------|----------|---------|
-| `personality.md` | Yes | Defines voice style, tone, and structural beats. May recommend a voice with `voice_id` in its YAML frontmatter |
+| `personality.md` | Yes | Defines voice style, tone, and structural beats. Lists the voices it draws from with `voices:` in its YAML frontmatter |
 | `cold-open.yaml` | No | Orchestrated session opener with music and TTS sequencing |
 | `cold-open-music.mp3` | No | Music file for the cold open (referenced by `cold-open.yaml`) |
 
@@ -123,21 +126,23 @@ To switch personalities, change `personality` in `config.json` to the folder nam
 
 Kokoro reads plain text only. Write personality guidance in terms of word choice and punctuation, because audio tags (`[dryly]`) and SSML (`<break/>`) are read aloud as words.
 
-## Available Voices
+## Voices
 
-| Voice ID | Gender | Style |
-|----------|--------|-------|
-| `bm_daniel` | Male | British, warm, natural (default) |
-| `bf_emma` | Female | British (recommended for sassy-brit) |
-| `af_sarah` | Female | Warm, conversational |
-| `af_bella` | Female | Clear, friendly |
-| `af_nicole` | Female | Smooth |
-| `af_sky` | Female | Light, upbeat |
-| `am_adam` | Male | Natural, casual |
-| `am_echo` | Male | Calm |
-| `am_eric` | Male | Deeper tone |
+Each session draws its voice at random from the active personality's voices, so the narrator sounds different from one session to the next. The draw skips the voice the previous session used and any voice another active narrator is using. Set `"voice"` in `config.json` to a voice's ID or name to always use it, or `"random"` to go back to variety.
 
-Voice IDs follow the pattern `{accent}{gender}_{name}`, where `a` = American, `b` = British, `f` = female, and `m` = male. The accent letter also sets the pronunciation: `b` voices are phonemized as British English (`en-gb`), all others as American English (`en-us`).
+The catalog in `voices.yaml` lists the 26 American and British English voices in `voices-v1.0.bin` (all but `am_adam`, graded F+, and the novelty `am_santa`). Each entry has the voice's gender, accent, its quality grade from the Kokoro model card (A is best), and a `gain_db`. Kokoro's voices come out at different levels, 9 dB apart from the quietest to the loudest, so playback applies each voice's gain to bring them all to about -21.4 LUFS. A personality chooses its voices in its frontmatter, with `voices: all` or a list such as `voices: [bf_emma, af_heart]`.
+
+```bash
+# List the voices, marking the active personality's
+python3 scripts/voices.py
+
+# Switch this session to another voice
+python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "How's this?"
+```
+
+Voice IDs follow the pattern `{accent}{gender}_{name}`, where `a` = American, `b` = British, `f` = female, and `m` = male. The accent letter also sets the pronunciation: `b` voices are phonemized as British English (`en-gb`), all others as American English (`en-us`). Voices outside the catalog still work with `--voice` and `--set-voice`, at their natural level.
+
+Each session's voice is kept in the speech queue's `sessions/` folder as `kokoro-<session>.voice`, so `speak.py` and `orchestrate_open.py` find it from `--session` alone.
 
 ## Model Files
 

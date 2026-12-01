@@ -2,8 +2,9 @@
 """Session startup for the narrator-kokoro skill.
 
 Runs the preflight checks, then prints everything the agent needs before its
-first utterance: the local day and time, the active settings, the personality
-text, and whether that personality has a cold open. One command replaces
+first utterance: the local day and time, the active settings, this session's
+voice (drawn at random from the personality's voices unless config.json pins
+one), the personality text, and whether that personality has a cold open. One command replaces
 several separate tool calls, which is where most of the startup time went.
 
 Exits non-zero when the dependencies can't be installed or the model files
@@ -39,19 +40,30 @@ def main() -> int:
     if not check_model_files():
         return 1
 
+    import voices  # imports yaml, so only after preflight
+
     config = settings.load_config()
     personality = config.get("personality", settings.DEFAULT_PERSONALITY)
-    voice, speed = settings.resolve(config)
+    _, speed = settings.resolve(config)
     personality_dir = settings.PERSONALITIES_DIR / personality
     personality_file = personality_dir / "personality.md"
 
     print()
     print(f"local_time: {datetime.now().astimezone():%A %Y-%m-%d %H:%M %Z}")
     print(f"personality: {personality}")
-    print(f"voice_id: {voice}")
     print(f"speed: {speed}")
     print(f"cold_open: {'yes' if (personality_dir / 'cold-open.yaml').exists() else 'no'}")
-    narrator_bus.print_startup_info()
+    session = narrator_bus.print_startup_info()
+    voice, how = voices.choose_session_voice(session, personality, config)
+    print(f"voice: {voice.label}  ({how})")
+    print(f"voice_key: {voice.key or 'none (not in voices.yaml)'}")
+    print(f"voice_gender: {voice.gender or 'unspecified'}")
+    print(f"voice_accent: {voice.accent or 'unspecified'}")
+    pool = voices.personality_pool(personality, voices.load_catalog())
+    if len(pool) > 12:
+        print(f"voice_pool: {len(pool)} voices (list them with scripts/voices.py)")
+    elif len(pool) > 1:
+        print(f"voice_pool: {', '.join(v.label for v in pool)}")
     print()
     if personality_file.exists():
         print("----- BEGIN NARRATOR VOICE (spoken lines only) -----")
