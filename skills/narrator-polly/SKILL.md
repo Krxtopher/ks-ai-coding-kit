@@ -59,14 +59,15 @@ All settings are managed via `config.json` in the skill root directory. Availabl
 
 | Field | Purpose |
 |-------|---------|
-| `voice_id` | Polly voice ID (e.g. `Ruth`) |
+| `personality` | Active personality (folder name under `personalities/`) |
+| `voice` | `random` (default) draws one of the personality's voices each session; a voice name from `voices.yaml` or a Polly voice ID pins it. A legacy `voice_id` also pins |
 | `speed` | Speech rate (x-slow, slow, medium, fast, x-fast) |
 | `region` | AWS region for Polly API calls |
 | `endpoint_url` | Custom Polly endpoint URL |
 | `profile` | AWS credential profile name |
 | `debug` | Write audio and request payload to `debug/` directory (default: `false`) |
 
-Edit `config.json` directly to switch between voices or endpoints.
+Edit `config.json` directly to switch endpoints. For voices, see "Changing Voices".
 
 ## When to Speak
 
@@ -89,7 +90,9 @@ Then run the startup script with the venv's interpreter, as one command:
 It confirms it's running from the skill's venv with all packages installed (it never installs anything itself). When they're satisfied, it exits 0 and prints what you need for the cold open:
 
 - `local_time`: the user's local day, date, and time
-- `personality`, `voice_id`, `speed`: the active settings from `config.json`
+- `personality`, `speed`: the active settings from `config.json`
+- `voice`, `voice_key`, `voice_gender`, `voice_accent`: your voice for this session (see "Your Voice This Session")
+- `voice_pool`: the other voices this personality can draw, when it has more than one
 - `cold_open`: `yes` if the personality has a `cold-open.yaml`, otherwise `no`
 - `narrator_session`: your session id for the speech queue (see "How to Speak")
 - `other_narrators`: names of other narrators active in the last 30 minutes, or `none`
@@ -206,17 +209,35 @@ Your narration personality is defined in `<skill-path>/personalities/<personalit
 
 To switch personalities, change the `personality` value in `config.json` to another folder name under `personalities/`. To create a new personality, add a new folder with at minimum a `personality.md` file.
 
-### Personality voice recommendations
+### Your Voice This Session
 
-A personality's `personality.md` may include a `voice_id` in its YAML frontmatter:
+Each session gets its own voice. Startup draws one at random from the voices the personality lists, unless `config.json` pins one, and every utterance and cold open in the session uses it automatically, as long as you pass `--session`. It avoids the voice the previous session drew and voices other active narrators are using, so concurrent sessions sound different.
 
-```yaml
----
-voice_id: Amy
----
+In spoken lines, let `voice_gender` shape how the narrator refers to itself. Personalities are written gender-neutrally, so the voice decides: a `male` voice is a man, a `female` voice a woman, and with `non-binary` or `unspecified`, avoid gendered self-references.
+
+In spoken lines only, let `voice_accent` shape the narrator's idiom when the personality says to: a `british` voice says "sorted," an `american` one says "handled." Words only; never spell out an accent phonetically, since the voice already carries it. Don't announce the voice's name, accent or the draw unless the user asks.
+
+## Customization
+
+### Changing Voices
+
+Voices live in `<skill-path>/voices.yaml`, each with a short name (its key), display name, gender, accent and notes. The user can ask for a voice by its key or its name ("switch to Brian"). To list them, with the active personality's voices marked:
+
+```bash
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/voices.py
 ```
 
-When switching to a personality that specifies a `voice_id`, compare it to the current `voice_id` in `config.json`. If they differ, ask the user whether they want to switch to the personality's recommended voice or keep their current one. If they confirm the switch, update `voice_id` in `config.json` and speak a sample. The user can always change the voice later regardless of the personality's recommendation.
+- **For this session only** ("switch to Brian", "try an Australian voice"): switch and speak a short sample in one command:
+
+  ```bash
+  <skill-path>/.venv/bin/python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --set-voice brian --message "<a natural line in character>"
+  ```
+
+  Every later utterance in the session uses the new voice. Adjust the narrator's self-references to its gender, and its spoken idiom to its accent (look both up with `voices.py`).
+- **Every session** ("always use Brian"): set `"voice": "brian"` in `config.json`, then switch this session as above.
+- **Back to variety** ("mix it up again"): set `"voice": "random"` in `config.json`.
+- **Change a personality's pool** ("only British voices for sassy-assistant", "drop Kiara"): edit the `voices:` list in that personality's frontmatter (`all` means the whole catalog; replace it with a list of keys to narrow it).
+- **A new built-in voice** (editing the skill itself): add an entry to `voices.yaml` with its gender and accent. A raw Polly voice ID also works with `--set-voice`, `--voice` and `"voice"`, but can't be asked for by name.
 
 ## Further Reference
 

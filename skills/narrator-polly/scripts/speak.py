@@ -9,6 +9,7 @@ coding sessions.
 Usage:
     python speak.py --message "Hello world"
     python speak.py --message "Hello" --voice "Matthew"
+    python speak.py --session amber-otter-1a2b --set-voice amy -m "How's this?"
     python speak.py --message "Hello" --speed fast
     python speak.py --message "Hello" --voice "Ruth" --save
     echo "Hello world" | python speak.py
@@ -37,14 +38,13 @@ from botocore.config import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
 
 import narrator_bus  # same directory; run as a script, so it's on sys.path
+import voices  # same directory
 
 # ─── Configuration ───────────────────────────────────────────────────────────
 
 ENGINE = "generative"
 BUS_ENGINE = "polly"  # how this narrator is named in the shared speech queue
 
-# Default voice: "Ruth" — warm, natural US female generative voice
-DEFAULT_VOICE_ID = "Ruth"
 DEFAULT_SPEED = "medium"  # prosody rate: x-slow, slow, medium, fast, x-fast
 DEFAULT_REGION = "us-west-2"
 
@@ -72,8 +72,12 @@ def load_config() -> dict:
     return {}
 
 
-def save_config(config: dict) -> None:
-    """Write user preferences to config.json."""
+def save_config(updates: dict) -> None:
+    """Merge settings into config.json, keeping keys it doesn't touch
+    (such as personality)."""
+    config = {**load_config(), **updates}
+    if "voice" in config:
+        config.pop("voice_id", None)  # legacy key, superseded by voice
     try:
         CONFIG_FILE.write_text(
             json.dumps(config, indent=2) + "\n", encoding="utf-8"
@@ -288,7 +292,13 @@ def main() -> None:
     parser.add_argument(
         "--voice",
         default=None,
-        help="Polly voice ID, e.g. Ruth, Matthew, Stephen (default: env > config > Ruth)",
+        help="Voice for this utterance: a name from voices.yaml or a Polly voice ID (default: the session's voice)",
+    )
+    parser.add_argument(
+        "--set-voice",
+        default=None,
+        metavar="NAME",
+        help="Switch this session (--session) to a voice from voices.yaml, or a voice ID, for the rest of the session",
     )
     parser.add_argument(
         "--speed",
@@ -309,7 +319,7 @@ def main() -> None:
     parser.add_argument(
         "--save",
         action="store_true",
-        help="Save current settings (voice, speed, region) to config.json",
+        help="Save current settings (speed, region) to config.json; with --voice, also pin that voice",
     )
     parser.add_argument(
         "--show-config",
@@ -361,8 +371,26 @@ def main() -> None:
     # ── Load persisted preferences ───────────────────────────────────────
     config = load_config()
 
-    # Resolution order: CLI flag > config.json > built-in default
-    voice_id = args.voice or config.get("voice_id", DEFAULT_VOICE_ID)
+    # ── Switch the session's voice ───────────────────────────────────────
+    if args.set_voice:
+        if not args.session:
+            print("Error: --set-voice needs --session.", file=sys.stderr)
+            sys.exit(1)
+        voice = voices.resolve(args.set_voice, voices.load_catalog())
+        if voice is None:
+            print(f"Error: unknown voice '{args.set_voice}'. Run scripts/voices.py to list them.", file=sys.stderr)
+            sys.exit(1)
+        try:
+            voices.set_session_voice(args.session, voice)
+        except OSError as e:
+            print(f"Error: could not store the session voice: {e}", file=sys.stderr)
+            sys.exit(1)
+        print(f"Session voice: {voices.describe(voice)}")
+
+    # Voice: --voice > session voice > pinned in config > personality > Ruth.
+    # The background child gets the resolved ID, so it skips the lookup.
+    # Other settings: CLI flag > config.json > built-in default.
+    voice_id = voices.resolve_voice_id(args.voice, args.session, config)
     speed = args.speed or config.get("speed", DEFAULT_SPEED)
     region = args.region or config.get("region", DEFAULT_REGION)
     endpoint_url = config.get("endpoint_url")
@@ -371,15 +399,11 @@ def main() -> None:
 
     # ── Save config if requested ─────────────────────────────────────────
     if args.save:
-        new_config: dict = {
-            "voice_id": voice_id,
-            "speed": speed,
-            "region": region,
-        }
-        if endpoint_url:
-            new_config["endpoint_url"] = endpoint_url
-        if profile:
-            new_config["profile"] = profile
+        new_config: dict = {"speed": speed, "region": region}
+        if args.voice:
+            pinned = voices.resolve(args.voice, voices.load_catalog())
+            if pinned:
+                new_config["voice"] = pinned.key or pinned.id
         save_config(new_config)
         print(f"Saved config to {CONFIG_FILE}")
 
@@ -388,7 +412,7 @@ def main() -> None:
     if not message:
         if sys.stdin.isatty():
             # No message and no pipe — if --save was the intent, that's fine
-            if args.save:
+            if args.save or args.set_voice:
                 return
             print("Error: provide --message or pipe text via stdin.", file=sys.stderr)
             sys.exit(1)

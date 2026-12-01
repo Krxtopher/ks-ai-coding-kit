@@ -1,3 +1,9 @@
+---
+# Each session draws one voice at random: "all" means every voice in voices.yaml,
+# or list keys to narrow it, e.g. [amy, olivia, niamh]
+voices: all
+---
+
 # Narrator Personality
 
 > This file describes the narrator character. It shapes spoken lines only. Your written replies, files, code, commit messages and other output stay in your normal voice and follow the project's conventions.

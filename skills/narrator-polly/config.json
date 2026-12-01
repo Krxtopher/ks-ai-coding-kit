@@ -1,6 +1,6 @@
 {
   "personality": "default",
-  "voice_id": "Ruth",
+  "voice": "random",
   "speed": "medium",
   "region": "us-east-1",
   "debug": false

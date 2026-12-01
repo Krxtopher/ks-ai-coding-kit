@@ -19,7 +19,7 @@ All settings live in `config.json` at the skill root directory. This is the sing
 
 ```json
 {
-  "voice_id": "Ruth",
+  "voice": "random",
   "speed": "medium",
   "region": "us-west-2",
   "endpoint_url": null,
@@ -29,7 +29,7 @@ All settings live in `config.json` at the skill root directory. This is the sing
 
 | Field | Purpose | Default |
 |-------|---------|---------|
-| `voice_id` | Polly voice ID | `Ruth` |
+| `voice` | `random` draws one of the personality's voices each session; a name from `voices.yaml` or a Polly voice ID pins it | `random` |
 | `speed` | Speech rate: x-slow, slow, medium, fast, x-fast | `medium` |
 | `region` | AWS region for Polly calls | `us-west-2` |
 | `endpoint_url` | Custom Polly endpoint URL | Standard endpoint |
@@ -37,11 +37,11 @@ All settings live in `config.json` at the skill root directory. This is the sing
 
 Edit the file directly, or ask your coding agent to change it — it knows how to update the config.
 
-### Example: Standard Voice
+### Example: Always Ruth
 
 ```json
 {
-  "voice_id": "Ruth",
+  "voice": "ruth",
   "speed": "medium",
   "region": "us-west-2"
 }
@@ -55,20 +55,9 @@ Each setting is resolved in this order (first match wins):
 2. `config.json` in the skill directory
 3. Built-in default
 
-## Available Voices
+## Voices
 
-The skill uses Polly's generative engine, which produces the most natural-sounding speech. Popular English voices:
-
-| Voice | Gender | Accent | Notes |
-|-------|--------|--------|-------|
-| Ruth | Female | US | Calm, composed (default) |
-| Matthew | Male | US | Warm, conversational |
-| Stephen | Male | US | Clear, professional |
-| Danielle | Female | US | Natural, friendly |
-| Amy | Female | UK | British, clear |
-| Brian | Male | UK | British, authoritative |
-
-Full list: https://docs.aws.amazon.com/polly/latest/dg/generative-voices.html
+Each session draws a voice at random from the active personality's voices, so the narrator sounds a little different every time, and two sessions running at once sound different from each other. The catalog in `voices.yaml` holds Polly's 21 English generative voices, from American and British to Irish, Australian, Indian and South African English. Ask your agent to "switch to Brian" for the rest of a session, or to "always use Ruth" to pin one. See [REFERENCE.md](REFERENCE.md#voices) for the details.
 
 ## Customization
 
