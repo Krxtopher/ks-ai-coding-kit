@@ -4,10 +4,15 @@ Detailed setup, configuration, and customization guide. The agent does not need 
 
 ## Prerequisites
 
-1. Python 3.10+
-2. An audio player: **afplay** (macOS built-in, used by default)
-3. Python dependencies: `pip install -r <skill-path>/requirements.txt` (`scripts/startup.py` installs them automatically)
-4. The Kokoro model files in `scripts/` (see [Model Files](#model-files))
+1. An audio player: **afplay** (macOS built-in, used by default)
+2. The Kokoro model files in `scripts/` (see [Model Files](#model-files))
+3. A Python 3 install, used once to create the skill's virtual environment and install its packages:
+
+   ```bash
+   python3 <skill-path>/scripts/setup_venv.py
+   ```
+
+   This creates `<skill-path>/.venv` and installs `requirements.txt` into it. Kokoro runs on onnxruntime, which only ships for Python 3.11 to 3.14, so the venv is built from one of those: the Python running the script if it qualifies, else the newest `python3.14` … `python3.11` on PATH, else one that [uv](https://docs.astral.sh/uv/) provides (it downloads Python 3.12 if needed). An existing venv on an unsupported Python is replaced. Don't `pip install` into the system Python; Homebrew and Debian Pythons are externally managed (PEP 668) and block it. Every script then runs with `<skill-path>/.venv/bin/python3` (Windows: `<skill-path>\.venv\Scripts\python.exe`).
 
 No API keys or cloud accounts required. After the one-time model download, all inference runs locally.
 
@@ -30,36 +35,38 @@ speak.py waits its turn in the shared speech queue, then plays the WAV via afpla
 
 ## CLI Options
 
+Run from `<skill-path>` (or use absolute paths). On Windows, use `.venv\Scripts\python.exe` in place of `.venv/bin/python3`.
+
 ```bash
 # Speak a message without blocking (daemon auto-starts if needed)
-python3 scripts/speak.py --background --message "Hello world"
+.venv/bin/python3 scripts/speak.py --background --message "Hello world"
 
 # Wait for playback to finish (blocking mode)
-python3 scripts/speak.py --message "Hello world"
+.venv/bin/python3 scripts/speak.py --message "Hello world"
 
 # Override voice for one utterance
-python3 scripts/speak.py --message "Hello" --voice am_michael
+.venv/bin/python3 scripts/speak.py --message "Hello" --voice am_michael
 
 # Switch this session's voice for the rest of the session
-python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "Hello"
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "Hello"
 
 # Override speed
-python3 scripts/speak.py --message "Hello" --speed 1.2
+.venv/bin/python3 scripts/speak.py --message "Hello" --speed 1.2
 
 # Stop the background daemon
-python3 scripts/speak.py --stop-daemon
+.venv/bin/python3 scripts/speak.py --stop-daemon
 
 # Pipe text via stdin
-echo "Hello world" | python3 scripts/speak.py
+echo "Hello world" | .venv/bin/python3 scripts/speak.py
 
 # Identify this narrator in the shared speech queue (see Speech Queue below)
-python3 scripts/speak.py -b --session amber-otter-1a2b --name "the docs agent" --message "Hello"
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --name "the docs agent" --message "Hello"
 
 # End-of-turn line: never dropped when the queue is backed up
-python3 scripts/speak.py -b --session amber-otter-1a2b --final --message "All done."
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --final --message "All done."
 
 # Clear the shared queue and stop whatever is playing, for every narrator
-python3 scripts/speak.py --stop
+.venv/bin/python3 scripts/speak.py --stop
 ```
 
 `--voice` and `--speed` override the session's voice and `config.json` for a single utterance.
@@ -76,10 +83,10 @@ Every narrator skill (ElevenLabs, Polly, Kokoro) shares one speech queue per use
 
 ```bash
 # Show the queue, the last speaker and the active narrators
-python3 scripts/narrator_bus.py status
+.venv/bin/python3 scripts/narrator_bus.py status
 
 # Clear the queue and stop whatever is playing (same as speak.py --stop)
-python3 scripts/narrator_bus.py stop
+.venv/bin/python3 scripts/narrator_bus.py stop
 ```
 
 ## Configuration
@@ -134,10 +141,10 @@ The catalog in `voices.yaml` lists the 26 American and British English voices in
 
 ```bash
 # List the voices, marking the active personality's
-python3 scripts/voices.py
+.venv/bin/python3 scripts/voices.py
 
 # Switch this session to another voice
-python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "How's this?"
+.venv/bin/python3 scripts/speak.py -b --session amber-otter-1a2b --set-voice bf_emma --message "How's this?"
 ```
 
 Voice IDs follow the pattern `{accent}{gender}_{name}`, where `a` = American, `b` = British, `f` = female, and `m` = male. The accent letter also sets the pronunciation: `b` voices are phonemized as British English (`en-gb`), all others as American English (`en-us`). Voices outside the catalog still work with `--voice` and `--set-voice`, at their natural level.
@@ -171,14 +178,14 @@ The daemon stores its state in the system temp directory:
 
 To manually stop the daemon:
 ```bash
-python3 scripts/speak.py --stop-daemon
+.venv/bin/python3 scripts/speak.py --stop-daemon
 # or
-python3 scripts/tts_daemon.py --stop
+.venv/bin/python3 scripts/tts_daemon.py --stop
 ```
 
 To run the daemon in foreground for debugging:
 ```bash
-python3 scripts/tts_daemon.py
+.venv/bin/python3 scripts/tts_daemon.py
 ```
 
 ## Performance Notes

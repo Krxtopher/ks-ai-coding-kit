@@ -7,8 +7,9 @@ voice (drawn at random from the personality's voices unless config.json pins
 one), the personality text, and whether that personality has a cold open. One command replaces
 several separate tool calls, which is where most of the startup time went.
 
-Exits non-zero when the dependencies can't be installed or the model files
-are missing.
+Exits non-zero (after printing setup steps) when it isn't run with the skill's
+own .venv interpreter, that venv is missing packages, or the model files are
+missing.
 """
 
 import sys

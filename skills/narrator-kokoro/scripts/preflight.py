@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Preflight dependency check for narrator-kokoro skill.
+"""Preflight dependency check for the narrator-kokoro skill.
 
-Verifies all required packages are importable. If any are missing,
-installs them from requirements.txt. Exits 0 on success, non-zero on failure.
+Verifies that it's running from the skill's own virtual environment
+(`<skill-path>/.venv`) and that every package in requirements.txt is there.
+It never installs anything: when the venv is missing, incomplete, or not the
+interpreter running this script, it prints the bootstrap command
+(`scripts/setup_venv.py`) and the exact venv command to use instead.
+
+Exits 0 when ready, non-zero otherwise.
 """
 
-import importlib
+# Lets this run under older Pythons too, so it can explain the venv setup.
+from __future__ import annotations
+
 import importlib.util
-import shutil
-import subprocess
+import os
 import sys
 from pathlib import Path
 
@@ -23,8 +29,27 @@ PACKAGE_TO_MODULE = {
     "numpy": "numpy",
 }
 
-SKILL_ROOT = Path(__file__).resolve().parent.parent
+# abspath, not resolve: keep the path the caller used (a symlinked skills
+# folder, for example) so the printed commands match the user's allow rules.
+SKILL_ROOT = Path(os.path.abspath(__file__)).parent.parent
 REQUIREMENTS_FILE = SKILL_ROOT / "requirements.txt"
+VENV_DIR = SKILL_ROOT / ".venv"
+SETUP_SCRIPT = SKILL_ROOT / "scripts" / "setup_venv.py"
+
+
+def venv_python() -> Path:
+    """Path of the skill venv's interpreter for this platform."""
+    if sys.platform == "win32":
+        return VENV_DIR / "Scripts" / "python.exe"
+    return VENV_DIR / "bin" / "python3"
+
+
+def running_in_skill_venv() -> bool:
+    """Whether this interpreter is the skill's own venv (symlinks resolved)."""
+    try:
+        return Path(sys.prefix).resolve() == VENV_DIR.resolve()
+    except OSError:
+        return False
 
 
 def parse_requirements(path: Path) -> list[str]:
@@ -47,68 +72,62 @@ def check_imports(packages: list[str]) -> list[str]:
     Uses find_spec rather than importing, because importing kokoro-onnx, numpy
     and the audio libraries takes about half a second on every session start.
     """
-    importlib.invalidate_caches()  # see packages installed earlier in this process
     return [
         pkg for pkg in packages
         if importlib.util.find_spec(PACKAGE_TO_MODULE.get(pkg.lower(), pkg)) is None
     ]
 
 
-def install_command() -> list[str] | None:
-    """Pick an installer for this interpreter: pip if present, else uv (uv venvs have no pip)."""
-    if importlib.util.find_spec("pip") is not None:
-        return [sys.executable, "-m", "pip", "install", "-r", str(REQUIREMENTS_FILE), "--quiet"]
-    if shutil.which("uv"):
-        return ["uv", "pip", "install", "--python", sys.executable, "-r", str(REQUIREMENTS_FILE), "--quiet"]
-    return None
+def venv_problem() -> str | None:
+    """Setup steps when this isn't the skill's venv or packages are missing, else None."""
+    if not REQUIREMENTS_FILE.exists():
+        return f"requirements.txt not found at {REQUIREMENTS_FILE}. Reinstall the skill."
 
+    script = Path(os.path.abspath(sys.argv[0])).name if sys.argv and sys.argv[0] else "startup.py"
+    if not script.endswith(".py"):
+        script = "startup.py"
+    venv_cmd = f"{venv_python()} {SKILL_ROOT / 'scripts' / script}"
+    system_python = "python" if sys.platform == "win32" else "python3"
+    bootstrap_cmd = f"{system_python} {SETUP_SCRIPT}"
 
-def install_requirements() -> bool:
-    """Install requirements.txt into this interpreter. Returns True on success."""
-    cmd = install_command()
-    if cmd is None:
-        print(
-            "ERROR: Neither pip nor uv is available to install packages. Install them with:\n"
-            f"    {sys.executable} -m ensurepip\n"
-            f"    {sys.executable} -m pip install -r {REQUIREMENTS_FILE}",
-            file=sys.stderr,
+    if running_in_skill_venv():
+        missing = check_imports(parse_requirements(REQUIREMENTS_FILE))
+        if not missing:
+            print("Python packages: OK")
+            return None
+        return (
+            f"The skill's virtual environment is missing packages: {', '.join(missing)}. "
+            "Reinstall them with:\n"
+            f"    {bootstrap_cmd}\n"
+            "  then run this again:\n"
+            f"    {venv_cmd}"
         )
-        return False
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode != 0:
-        print(f"Package install failed ({cmd[0]}):\n{result.stderr}", file=sys.stderr)
-        return False
-    return True
+
+    if venv_python().exists():
+        return (
+            f"This was run with {sys.executable}, not the skill's virtual environment. "
+            "Run every script in this skill with the venv's interpreter instead:\n"
+            f"    {venv_cmd}\n"
+            "  If that reports missing packages, reinstall them with:\n"
+            f"    {bootstrap_cmd}"
+        )
+
+    return (
+        f"The skill's virtual environment doesn't exist yet ({VENV_DIR}). Create it and install "
+        "the packages with:\n"
+        f"    {bootstrap_cmd}\n"
+        "  then run this with the venv's interpreter:\n"
+        f"    {venv_cmd}"
+    )
 
 
 def main() -> int:
-    if not REQUIREMENTS_FILE.exists():
-        print(f"ERROR: requirements.txt not found at {REQUIREMENTS_FILE}", file=sys.stderr)
-        return 1
-
-    packages = parse_requirements(REQUIREMENTS_FILE)
-    if not packages:
-        print("No dependencies listed in requirements.txt.")
+    problem = venv_problem()
+    if not problem:
+        print("Ready.")
         return 0
-
-    missing = check_imports(packages)
-
-    if not missing:
-        print("All dependencies satisfied.")
-        return 0
-
-    print(f"Missing packages: {', '.join(missing)}. Installing...")
-    if install_requirements():
-        # Verify after install
-        still_missing = check_imports(packages)
-        if still_missing:
-            print(
-                f"ERROR: Still missing after install: {', '.join(still_missing)}",
-                file=sys.stderr,
-            )
-            return 1
-        print("All dependencies installed successfully.")
-        return 0
+    print("\nSetup needed before the narrator can speak:")
+    print(f"\n1. {problem}")
     return 1
 
 

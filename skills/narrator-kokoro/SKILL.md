@@ -32,10 +32,12 @@ Before writing a file or any text meant for outside this chat, check it for phra
 ## How to Speak
 
 ```bash
-python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --message "<your utterance>"
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --message "<your utterance>"
 ```
 
-Resolve `<skill-path>` by checking these locations in order and using the first that exists:
+**Always run this skill's scripts with its own virtual environment's interpreter, `<skill-path>/.venv/bin/python3`** (on Windows, `<skill-path>\.venv\Scripts\python.exe`). Never run them with a bare `python3` or `python`: the system Python is often externally managed (Homebrew, Debian) or a version Kokoro doesn't support, and doesn't have the skill's packages. The only exception is the one-time bootstrap in the startup step below.
+
+If your tool told you this skill's directory when it loaded the skill, use that as `<skill-path>` and skip the search. Otherwise, resolve `<skill-path>` by checking these locations in order and using the first that exists:
 
 1. `.agents/skills/narrator-kokoro`
 2. `~/.agents/skills/narrator-kokoro`
@@ -44,7 +46,7 @@ Resolve `<skill-path>` by checking these locations in order and using the first 
 5. `.claude/skills/narrator-kokoro`
 6. `~/.claude/skills/narrator-kokoro`
 
-**Important:** Always resolve the path to its absolute form (e.g. `/Users/you/project/.agents/skills/narrator-kokoro`) before invoking any scripts. Do not pass relative paths like `.agents/skills/...` to `python3`. Using absolute paths ensures consistent command strings, which makes it possible to define Kiro approval glob patterns that match without repeated permission prompts.
+**Important:** Always resolve the path to its absolute form (e.g. `/Users/you/project/.agents/skills/narrator-kokoro`) before invoking any scripts. Use the same absolute `<skill-path>` for both the interpreter and the script, e.g. `/Users/you/.agents/skills/narrator-kokoro/.venv/bin/python3 /Users/you/.agents/skills/narrator-kokoro/scripts/speak.py ...`, and don't resolve symlinks in it. Do not pass relative paths like `.agents/skills/...`. Consistent absolute command strings are what let approval rules and sandbox exclusions (Kiro globs, Claude Code `sandbox.excludedCommands`) match without repeated permission prompts.
 
 The script auto-starts a background daemon on first use. If the daemon is already running, messages are synthesized almost immediately.
 
@@ -65,13 +67,21 @@ If the user asks you to be quiet, run `speak.py --stop`. It clears the queue and
 
 ### Required: On activation — startup
 
-When this skill activates, **before doing anything else**, run the startup script as one command:
+When this skill activates, **before doing anything else**, check whether the venv's interpreter exists: `<skill-path>/.venv/bin/python3` (Windows: `<skill-path>\.venv\Scripts\python.exe`). Only if it doesn't, bootstrap it once with the system Python, as its own command:
 
 ```bash
-python3 <skill-path>/scripts/startup.py
+python3 <skill-path>/scripts/setup_venv.py
 ```
 
-It installs any missing Python packages and checks that the Kokoro model files are present. When everything is ready, it exits 0 and prints what you need for the cold open:
+(On Windows, `python3` is often only a Microsoft Store stub; use `python` for this one command.) It creates `<skill-path>/.venv` from a Python version Kokoro supports (3.11 to 3.14), finding one on PATH or getting one from uv if the system Python is too new, and installs `requirements.txt` into it. It takes a minute or two. Skip it when the venv already exists.
+
+Then run the startup script with the venv's interpreter, as one command:
+
+```bash
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/startup.py
+```
+
+It confirms it's running from the skill's venv with all packages installed (it never installs anything itself) and checks that the Kokoro model files are present. When everything is ready, it exits 0 and prints what you need for the cold open:
 
 - `local_time`: the user's local day, date, and time
 - `personality`, `speed`: the active settings from `config.json`
@@ -84,7 +94,7 @@ It installs any missing Python packages and checks that the Kokoro model files a
 
 This output replaces reading `config.json` and `personality.md`, checking for `cold-open.yaml`, and running `date`. Don't repeat those as separate steps, because each extra tool call delays the first utterance.
 
-If it exits non-zero, don't narrate this session. Tell the user what's missing and give them the setup steps it printed, with its commands intact. Offer to run the startup script again once they've finished.
+If it exits non-zero, don't narrate yet. If it printed a bootstrap or venv command, run that exactly as printed (the bootstrap once, then startup again with the venv's interpreter); don't try to install packages any other way. For anything else, such as missing model files, tell the user what's missing and give them the setup steps it printed, with its commands intact. Offer to run the startup script again once they've finished.
 
 ### Required: On activation — the cold open
 
@@ -100,7 +110,7 @@ The `orchestrate_open.py` script handles all music playback, volume ducking, and
 **How to invoke:**
 
 ```bash
-python3 <skill-path>/scripts/orchestrate_open.py \
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/orchestrate_open.py \
     --personality-dir <skill-path>/personalities/<personality> \
     --teaser "<your teaser text>" \
     --workspace "<workspace-directory-name>" \
@@ -194,13 +204,13 @@ In spoken lines only, let `voice_accent` shape the narrator's idiom when the per
 Voices live in `<skill-path>/voices.yaml`, each with a short name (its key), display name, gender, accent and notes. The user can ask for a voice by its key or its name ("switch to Emma", "use bf_emma"). To list them, with the active personality's voices marked:
 
 ```bash
-python3 <skill-path>/scripts/voices.py
+<skill-path>/.venv/bin/python3 <skill-path>/scripts/voices.py
 ```
 
 - **For this session only** ("switch to Emma", "try an American voice"): switch and speak a short sample in one command:
 
   ```bash
-  python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --set-voice bf_emma --message "<a natural line in character>"
+  <skill-path>/.venv/bin/python3 <skill-path>/scripts/speak.py --background --session <narrator_session> --name "<your name>" --set-voice bf_emma --message "<a natural line in character>"
   ```
 
   Every later utterance in the session uses the new voice. Adjust the narrator's self-references to its gender, and its spoken idiom to its accent (look both up with `voices.py`).
