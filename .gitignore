@@ -29,6 +29,10 @@ skills-lock.json
 # Runtime PID files (narrator skills)
 .narrator.pid
 
+# Narrator file-drop inbox (inbox_watcher.py requests)
+skills/*/inbox/
+skills/*/outbox/
+
 # Debug output (narrator --debug artifacts)
 **/debug/*.ogg
 **/debug/*.json
