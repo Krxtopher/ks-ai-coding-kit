@@ -11,6 +11,7 @@ ks-ai-coding-kit/
 ├── agent-instructions/    # Reusable agent instruction files (single .md files)
 ├── skills/                # Agent Skills (each in its own subfolder with SKILL.md)
 ├── hooks/                 # Kiro hooks (.json files)
+├── mcp-servers/           # Local MCP servers (e.g. narrator/ for sandboxed chat apps)
 ├── tools/                 # Repo maintenance scripts (e.g. check_narrator_bus.py)
 └── docs/                  # Project documentation
     ├── specs/             # Format specifications and reference docs for building new items
@@ -57,6 +58,12 @@ ks-ai-coding-kit/
 | File | Event | Description |
 |------|-------|-------------|
 | `hooks/shell-command-explainer.kiro.hook` | `preToolUse` (shell) | Pre-execution shell command explanation and safety/trust analysis |
+
+### MCP Servers
+
+| Directory | Compatibility | Description |
+|-----------|---------------|-------------|
+| `mcp-servers/narrator` | Claude Code, Other | Prototype stdio MCP server that lets sandboxed chat apps (AWS Quick, Claude Desktop) drive the installed narrator skills. Standard library only; runs each skill's own scripts with its own venv |
 
 ## Compatibility Notes
 
