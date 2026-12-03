@@ -195,17 +195,6 @@ victoria:
   peak: -3.7
   gain_db: -0.9
 
-adam-dominant:
-  id: pNInz6obpgDQGcFmaJgB
-  name: "Adam"
-  gender: male
-  accent: american
-  age: middle aged
-  notes: "Dominant, Firm"
-  loudness: -18.1
-  peak: -0.4
-  gain_db: -5.0
-
 attank:
   id: Z7HhYXzYeRsQk3RnXqiG
   name: "ATTANK"
@@ -1019,17 +1008,6 @@ julian:
   loudness: -27.2
   peak: -5.9
   gain_db: 4.1
-
-liam-conversational:
-  id: v7O9mv7bFwcJWzbi7zc4
-  name: "Liam"
-  gender: male
-  accent: british
-  age: young
-  notes: "Conversational South East UK"
-  loudness: -23.4
-  peak: -1.6
-  gain_db: 0.3
 
 magnus:
   id: EhNmn5gmtSM4VHNQgBt4
