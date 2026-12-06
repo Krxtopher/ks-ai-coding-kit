@@ -1,6 +1,7 @@
 ---
 name: podcast-elevenlabs
 description: Transforms any text content into a polished multi-voice audio podcast using Amazon Bedrock for script generation and ElevenLabs for expressive speech synthesis with audio tag direction.
+disable-model-invocation: true
 ---
 
 # Podcast ElevenLabs
